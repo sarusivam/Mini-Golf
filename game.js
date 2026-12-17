@@ -26,14 +26,16 @@ const holes = [
   },
   {
     name: "Kingfisher Run",
-    par: 4,
-    tee: { x: 166, y: 408 },
-    cup: { x: 730, y: 188 },
-    edge: [[84, 363], [171, 268], [251, 250], [350, 154], [557, 108], [714, 100],
-      [801, 144], [813, 240], [752, 336], [632, 377], [520, 455], [223, 501], [107, 462]],
-    sand: [{ x: 499, y: 388, rx: 52, ry: 24, angle: -.38 }],
-    water: [{ x: 454, y: 290, rx: 117, ry: 57, angle: -.43 }],
-    rocks: [{ x: 327, y: 219, r: 23 }, { x: 612, y: 192, r: 28 }]
+    par: 2,
+    tee: { x: 187, y: 343 },
+    cup: { x: 698, y: 328 },
+    edge: [[95, 306], [170, 225], [289, 191], [354, 130], [502, 128], [577, 187],
+      [719, 216], [800, 273], [806, 372], [735, 450], [595, 461], [516, 500],
+      [312, 497], [237, 454], [135, 429], [95, 374]],
+    sand: [{ x: 612, y: 417, rx: 40, ry: 20, angle: -.16 }],
+    water: [{ x: 434, y: 325, rx: 116, ry: 65, angle: -.04 }],
+    rocks: [],
+    bumperZone: { x: 418, y: 186, width: 98, height: 48, angle: -.08 }
   }
 ];
 
@@ -56,6 +58,9 @@ let notice;
 
 const BALL_RADIUS = 9;
 const MAX_PULL = 152;
+const MIN_POWER = .035;
+const BUMPER_RADIUS = 7;
+const BUMPER_HALF_LENGTH = 39;
 const MAX_SPEED = 760;
 const STEP = 1 / 120;
 const scores = Array(holes.length).fill(null);
@@ -67,6 +72,13 @@ let phase;
 let aiming;
 let keyboardAim;
 let shotStart;
+let bumper;
+let bumperSpent;
+let placementArmed;
+let pickup;
+let effect;
+let onSand;
+let preview = [];
 
 function polygonPath(points) {
   const path = new Path2D();
@@ -273,6 +285,7 @@ function fitViewport() {
   canvas.width = Math.round(width * view.density);
   canvas.height = Math.round(height * view.density);
   if (aiming) resetAim();
+  pickup = null;
   pressedControl = null;
   draw();
 }
@@ -295,6 +308,128 @@ function worldPoint(point) {
   };
 }
 
+function drawBumper() {
+  const zone = hole.bumperZone;
+  if (!zone) return;
+  if (!bumperSpent) {
+    const x = zone.x - zone.width / 2;
+    const y = zone.y - zone.height / 2;
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    panel(x, y, zone.width, zone.height, placementArmed || pickup ? "#ffe1a35c" : "#ffe1a329", "#fff0b3", 8);
+    ctx.restore();
+  }
+
+  const dragging = pickup?.moved;
+  const rail = dragging ? pickup.ghost : bumper;
+  if (!rail) return;
+  const valid = !dragging || pickup.candidate;
+  const hit = valid ? bankPoint(rail) : null;
+  if (hit && !preview.length && !bumperSpent) {
+    ctx.save();
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 7]);
+    ctx.strokeStyle = "#fff2bdcf";
+    ctx.beginPath();
+    ctx.moveTo(ball.x, ball.y);
+    ctx.lineTo(hit.x, hit.y);
+    ctx.lineTo(hit.x + (hole.cup.x - hit.x) * .75, hit.y + (hole.cup.y - hit.y) * .75);
+    ctx.stroke();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(hit.x, hit.y, 5, 0, Math.PI * 2);
+    ctx.strokeStyle = "#fff2bd";
+    ctx.stroke();
+  }
+
+  ctx.save();
+  if (!valid) ctx.globalAlpha = .5;
+  ctx.translate(rail.x, rail.y);
+  ctx.rotate(rail.angle);
+  const width = 2 * (BUMPER_HALF_LENGTH + BUMPER_RADIUS);
+  panel(-width / 2, -BUMPER_RADIUS + 4, width, 2 * BUMPER_RADIUS, "#54361c66", null, BUMPER_RADIUS);
+  ctx.lineWidth = 1.5;
+  panel(-width / 2, -BUMPER_RADIUS, width, 2 * BUMPER_RADIUS, "#e9a155", "#754527", BUMPER_RADIUS);
+  ctx.fillStyle = "#fff0b7";
+  ctx.fillRect(-BUMPER_HALF_LENGTH + 4, -2, 2 * BUMPER_HALF_LENGTH - 8, 2);
+  for (const x of [-BUMPER_HALF_LENGTH, BUMPER_HALF_LENGTH]) {
+    ctx.beginPath();
+    ctx.arc(x, 0, 2.3, 0, Math.PI * 2);
+    ctx.fillStyle = "#623b27";
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawShotGuide(aim) {
+  for (const [index, point] of preview.entries()) {
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, point.contact || point.end === "cup" ? 4 : 2.8, 0, Math.PI * 2);
+    ctx.globalAlpha = 1 - .58 * index / preview.length;
+    ctx.fillStyle = point.end === "water" ? "#d0f2eb" : "#fff7d0";
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  if (!aiming || !aim.power) return;
+  const x = ball.x - Math.cos(aim.angle) * aim.power * MAX_PULL;
+  const y = ball.y - Math.sin(aim.angle) * aim.power * MAX_PULL;
+  ctx.beginPath();
+  ctx.moveTo(ball.x, ball.y);
+  ctx.lineTo(x, y);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#263b2ca8";
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y, 5, 0, Math.PI * 2);
+  ctx.strokeStyle = "#fff7d0";
+  ctx.stroke();
+}
+
+function drawEffect() {
+  if (!effect) return;
+  const progress = effect.time / effect.duration;
+  const colors = { wall: "#fff3cf", bumper: "#ffc976", sand: "#f7db9f", water: "#d3fff2", cup: "#fff5b5" };
+  ctx.save();
+  ctx.globalAlpha = 1 - progress;
+  ctx.strokeStyle = colors[effect.kind];
+  ctx.fillStyle = colors[effect.kind];
+  ctx.lineWidth = 2;
+  if (effect.kind === "sand") {
+    for (let i = 0; i < 6; i++) {
+      const angle = i * Math.PI / 3;
+      const radius = 10 + progress * (15 + 3 * i);
+      ctx.beginPath();
+      ctx.arc(effect.x + Math.cos(angle) * radius, effect.y + Math.sin(angle) * radius, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    ctx.beginPath();
+    ctx.arc(effect.x, effect.y, 9 + progress * (effect.kind === "water" ? 31 : 20), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBall() {
+  if (phase === "sunk" || phase === "splash") return;
+  const progress = phase === "dropping" ? effect.time / effect.duration : 0;
+  const x = ball.x + (hole.cup.x - ball.x) * progress;
+  const y = ball.y + (hole.cup.y - ball.y) * progress;
+  const radius = BALL_RADIUS * (1 - .95 * progress);
+
+  ctx.beginPath();
+  ctx.arc(x + 2, y + 4, radius + 1, 0, Math.PI * 2);
+  ctx.fillStyle = "#28452d64";
+  ctx.fill();
+  const paint = ctx.createRadialGradient(x - radius * .33, y - radius * .44, 0, x, y, radius);
+  paint.addColorStop(0, "#fffdf3");
+  paint.addColorStop(1, "#e3e2d0");
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = paint;
+  ctx.fill();
+}
+
 function draw() {
   if (!view.width || !view.height) return;
   ctx.setTransform(view.density, 0, 0, view.density, 0, 0);
@@ -306,38 +441,11 @@ function draw() {
   ctx.scale(view.scale, view.scale);
   ctx.translate(-WORLD_WIDTH / 2, -WORLD_HEIGHT / 2);
   ctx.drawImage(landscape, -LANDSCAPE_MARGIN, -LANDSCAPE_MARGIN);
-  const aim = aiming?.shot ?? keyboardAim;
-  if (phase === "ready" && aim?.power > 0) {
-    const length = 28 + 182 * aim.power;
-    for (let along = 24; along < length; along += 15) {
-      ctx.beginPath();
-      ctx.arc(ball.x + Math.cos(aim.angle) * along, ball.y + Math.sin(aim.angle) * along, 2.8, 0, Math.PI * 2);
-      ctx.fillStyle = "#fff7d0";
-      ctx.fill();
-    }
-    if (aiming) {
-      ctx.beginPath();
-      ctx.moveTo(ball.x, ball.y);
-      ctx.lineTo(ball.x - Math.cos(aim.angle) * aim.power * MAX_PULL, ball.y - Math.sin(aim.angle) * aim.power * MAX_PULL);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#263b2cb0";
-      ctx.stroke();
-    }
-  }
-
-  if (phase !== "sunk") {
-    ctx.beginPath();
-    ctx.arc(ball.x + 2, ball.y + 4, BALL_RADIUS + 1, 0, Math.PI * 2);
-    ctx.fillStyle = "#28452d64";
-    ctx.fill();
-    const paint = ctx.createRadialGradient(ball.x - 3, ball.y - 4, 1, ball.x, ball.y, BALL_RADIUS);
-    paint.addColorStop(0, "#fffdf3");
-    paint.addColorStop(1, "#e3e2d0");
-    ctx.beginPath();
-    ctx.arc(ball.x, ball.y, BALL_RADIUS, 0, Math.PI * 2);
-    ctx.fillStyle = paint;
-    ctx.fill();
-  }
+  const aim = phase === "ready" ? aiming?.shot ?? keyboardAim : null;
+  drawBumper();
+  if (aim) drawShotGuide(aim);
+  drawEffect();
+  drawBall();
 
   ctx.restore();
   const { x, y } = screenPoint(hole.cup);
@@ -356,7 +464,7 @@ function draw() {
   ctx.fillStyle = "#ed8859";
   ctx.fill();
 
-  drawHud(phase === "ready" ? aim?.power ?? 0 : 0);
+  drawHud(aim?.power ?? 0);
 }
 
 function text(label, x, y, font, color = "#fff8e4", align = "left", maxWidth) {
@@ -425,6 +533,12 @@ function drawHud(power) {
   });
   control("restart", "↻  Restart", width - inset - 98, footerY, 98, () => loadHole(holeIndex));
 
+  if (hole.bumperZone && phase === "ready" && !bumperSpent) {
+    const label = bumper ? "Remove bumper" : "Bumper";
+    const right = width - inset;
+    control("bumper", label, right - 122, inset + 57, 122, togglePlacement, placementArmed);
+  }
+
   const messageY = compact ? footerY - 18 : footerY + 22;
   if (power > 0) {
     const meterWidth = 118;
@@ -457,6 +571,7 @@ function resetAim() {
   if (aiming && canvas.hasPointerCapture(aiming.id)) canvas.releasePointerCapture(aiming.id);
   aiming = null;
   keyboardAim = null;
+  preview = [];
 }
 
 function loadHole(index) {
@@ -465,7 +580,14 @@ function loadHole(index) {
   strokes = 0;
   phase = "ready";
   result = null;
-  notice = "Drag back from the ball and release";
+  bumper = null;
+  bumperSpent = false;
+  placementArmed = false;
+  pickup = null;
+  pressedControl = null;
+  effect = null;
+  onSand = false;
+  notice = hole.bumperZone ? "Drag the bumper into the highlighted zone" : "Drag back from the ball and release";
   Object.assign(ball, hole.tee, { vx: 0, vy: 0 });
   resetAim();
   announce("Hole " + (index + 1) + ", " + hole.name + ", par " + hole.par + ". Ready to putt.");
@@ -500,12 +622,144 @@ function advance() {
   loadHole(result.next ?? 0);
 }
 
+function launchVelocity(aim) {
+  // The shallow start to the curve gives short drags more room for adjustment.
+  const power = aim.power;
+  const speed = MAX_SPEED * (.38 * power + .62 * power ** 1.5);
+  return { vx: Math.cos(aim.angle) * speed, vy: Math.sin(aim.angle) * speed };
+}
+
+function nearestOnBumper(point, rail) {
+  const dx = Math.cos(rail.angle);
+  const dy = Math.sin(rail.angle);
+  const along = (point.x - rail.x) * dx + (point.y - rail.y) * dy;
+  const clamped = Math.max(-BUMPER_HALF_LENGTH, Math.min(BUMPER_HALF_LENGTH, along));
+  return { x: rail.x + dx * clamped, y: rail.y + dy * clamped, along };
+}
+
+function bounce(body, nx, ny, restitution) {
+  const approach = body.vx * nx + body.vy * ny;
+  if (approach >= 0) return false;
+  body.vx -= (1 + restitution) * approach * nx;
+  body.vy -= (1 + restitution) * approach * ny;
+  return true;
+}
+
+function pushOff(body, point, radius, restitution) {
+  const gap = distance(body, point);
+  if (gap >= radius || gap === 0) return false;
+  const nx = (body.x - point.x) / gap;
+  const ny = (body.y - point.y) / gap;
+  body.x = point.x + radius * nx;
+  body.y = point.y + radius * ny;
+  return bounce(body, nx, ny, restitution);
+}
+
+// Applying the same step to a copy of the ball keeps the aim guide and the shot in sync.
+function simulate(body, rail) {
+  body.x += body.vx * STEP;
+  body.y += body.vy * STEP;
+  let contact;
+
+  const edge = nearestEdge(body);
+  if (!edge.inside || edge.distance < BALL_RADIUS) {
+    // The course vertices are clockwise in canvas coordinates.
+    const length = Math.hypot(edge.dx, edge.dy);
+    let nx = -edge.dy / length;
+    let ny = edge.dx / length;
+    if (edge.inside && edge.distance > .001) {
+      nx = (body.x - edge.x) / edge.distance;
+      ny = (body.y - edge.y) / edge.distance;
+    }
+    body.x = edge.x + nx * BALL_RADIUS;
+    body.y = edge.y + ny * BALL_RADIUS;
+    if (bounce(body, nx, ny, .78)) contact = "wall";
+  }
+
+  for (const rock of hole.rocks) {
+    if (pushOff(body, rock, rock.r + BALL_RADIUS, .7)) contact = "wall";
+  }
+  if (rail && pushOff(body, nearestOnBumper(body, rail), BUMPER_RADIUS + BALL_RADIUS, 1)) {
+    contact = "bumper";
+  }
+
+  if (hole.water.some(pond => insideEllipse(body, pond))) return { end: "water" };
+  const speed = Math.hypot(body.vx, body.vy);
+  if (distance(body, hole.cup) < 12 && speed < 290) return { end: "cup" };
+
+  const sand = hole.sand.some(bunker => insideEllipse(body, bunker));
+  const friction = sand ? 4.1 : .92;
+  const remaining = Math.max(0, speed * Math.exp(-friction * STEP) - (sand ? 64 : 28) * STEP);
+  if (remaining < 3) return { end: "stop", sand, contact };
+  body.vx *= remaining / speed;
+  body.vy *= remaining / speed;
+  return { sand, contact };
+}
+
+function guideFor(aim) {
+  if (!aim || aim.power < MIN_POWER) return [];
+  const sample = { ...ball, ...launchVelocity(aim) };
+  const points = [];
+  let previous = { ...sample };
+  let marker = previous;
+  let travelled = 0;
+  for (let tick = 0; tick < 280 && travelled < 400; tick++) {
+    const next = simulate(sample, bumper);
+    travelled += distance(sample, previous);
+    previous = { x: sample.x, y: sample.y };
+    if (travelled >= 18 && (distance(marker, sample) >= 14 || next.contact || next.end)) {
+      marker = { ...previous, contact: next.contact, end: next.end };
+      points.push(marker);
+    }
+    if (next.end) break;
+  }
+  return points;
+}
+
+function bankPoint(rail) {
+  if (!rail) return null;
+  const nx = -Math.sin(rail.angle);
+  const ny = Math.cos(rail.angle);
+  const side = Math.sign((ball.x - rail.x) * nx + (ball.y - rail.y) * ny);
+  const face = {
+    x: rail.x + side * nx * (BALL_RADIUS + BUMPER_RADIUS),
+    y: rail.y + side * ny * (BALL_RADIUS + BUMPER_RADIUS)
+  };
+  const start = (ball.x - face.x) * nx + (ball.y - face.y) * ny;
+  const finish = (hole.cup.x - face.x) * nx + (hole.cup.y - face.y) * ny;
+  if (start * finish <= 0) return null;
+
+  // Mirror the cup over the face the ball actually touches, offset by its radius.
+  const fraction = start / (start + finish);
+  const hit = {
+    x: ball.x + fraction * (hole.cup.x - 2 * finish * nx - ball.x),
+    y: ball.y + fraction * (hole.cup.y - 2 * finish * ny - ball.y)
+  };
+  return Math.abs(nearestOnBumper(hit, rail).along) < BUMPER_HALF_LENGTH - 2 ? hit : null;
+}
+
+function playEffect(kind, point, duration) {
+  effect = { kind, x: point.x, y: point.y, duration, time: 0 };
+}
+
+function settleBall(message) {
+  ball.vx = 0;
+  ball.vy = 0;
+  bumper = null;
+  phase = "ready";
+  notice = message;
+  announce(message);
+}
+
 function shoot(aim) {
-  if (aim.power < .045) return;
+  if (aim.power < MIN_POWER) return;
   shotStart = { x: ball.x, y: ball.y };
-  ball.vx = Math.cos(aim.angle) * aim.power * MAX_SPEED;
-  ball.vy = Math.sin(aim.angle) * aim.power * MAX_SPEED;
+  Object.assign(ball, launchVelocity(aim));
   phase = "rolling";
+  if (bumper) bumperSpent = true;
+  placementArmed = false;
+  effect = null;
+  onSand = false;
   resetAim();
   strokes++;
   notice = "";
@@ -513,69 +767,31 @@ function shoot(aim) {
   draw();
 }
 
-function bounce(nx, ny, restitution) {
-  const approach = ball.vx * nx + ball.vy * ny;
-  if (approach >= 0) return;
-  ball.vx -= (1 + restitution) * approach * nx;
-  ball.vy -= (1 + restitution) * approach * ny;
+function stepBall() {
+  const next = simulate(ball, bumper);
+  if (next.end === "water" || next.end === "cup") {
+    phase = next.end === "water" ? "splash" : "dropping";
+    playEffect(next.end, next.end === "cup" ? hole.cup : ball, next.end === "cup" ? .24 : .32);
+    bumper = null;
+    return;
+  }
+  if (next.contact) playEffect(next.contact, ball, .19);
+  else if (next.sand && !onSand) playEffect("sand", ball, .26);
+  onSand = next.sand;
+  if (next.end === "stop") settleBall("Ready to putt");
 }
 
-function stepBall() {
-  ball.x += ball.vx * STEP;
-  ball.y += ball.vy * STEP;
-
-  const edge = nearestEdge(ball);
-  if (!edge.inside || edge.distance < BALL_RADIUS) {
-    // The course vertices are clockwise in canvas coordinates.
-    const length = Math.hypot(edge.dx, edge.dy);
-    let nx = -edge.dy / length;
-    let ny = edge.dx / length;
-    if (edge.inside && edge.distance > .001) {
-      nx = (ball.x - edge.x) / edge.distance;
-      ny = (ball.y - edge.y) / edge.distance;
-    }
-    ball.x = edge.x + nx * BALL_RADIUS;
-    ball.y = edge.y + ny * BALL_RADIUS;
-    bounce(nx, ny, .78);
-  }
-
-  for (const rock of hole.rocks) {
-    const gap = distance(ball, rock);
-    const radius = rock.r + BALL_RADIUS;
-    if (gap >= radius || gap === 0) continue;
-    const nx = (ball.x - rock.x) / gap;
-    const ny = (ball.y - rock.y) / gap;
-    ball.x = rock.x + radius * nx;
-    ball.y = rock.y + radius * ny;
-    bounce(nx, ny, .7);
-  }
-
-  if (hole.water.some(pond => insideEllipse(ball, pond))) {
-    Object.assign(ball, shotStart, { vx: 0, vy: 0 });
-    phase = "ready";
-    notice = "Splash! Back to your last lie.";
-    announce(notice);
-    return;
-  }
-
-  const speed = Math.hypot(ball.vx, ball.vy);
-  const cupDistance = distance(ball, hole.cup);
-  if (cupDistance < 13 && speed < 270) {
+function tickEffect(elapsed) {
+  if (!effect) return;
+  effect.time += elapsed;
+  if (effect.time < effect.duration) return;
+  effect = null;
+  if (phase === "splash") {
+    Object.assign(ball, shotStart);
+    settleBall("Splash! Back to your last lie.");
+  } else if (phase === "dropping") {
     sinkBall();
-    return;
   }
-  const friction = hole.sand.some(sand => insideEllipse(ball, sand)) ? 4.1 : 1.05;
-  const remaining = Math.max(0, speed * Math.exp(-friction * STEP) - 23 * STEP);
-  if (remaining < 4) {
-    ball.vx = 0;
-    ball.vy = 0;
-    phase = "ready";
-    notice = "Ready to putt";
-    announce(notice);
-    return;
-  }
-  ball.vx *= remaining / speed;
-  ball.vy *= remaining / speed;
 }
 
 function canvasPoint(event) {
@@ -588,23 +804,83 @@ function controlAt(point) {
     point.x >= x && point.x < x + width && point.y >= y && point.y < y + height);
 }
 
+function bumperAt(point) {
+  const zone = hole.bumperZone;
+  if (!zone || bumperSpent) return null;
+  const inside = Math.abs(point.x - zone.x) <= zone.width / 2 && Math.abs(point.y - zone.y) <= zone.height / 2;
+  if (!inside) return null;
+  const rail = { x: point.x, y: point.y, angle: zone.angle };
+  return distance(ball, nearestOnBumper(ball, rail)) > BALL_RADIUS + BUMPER_RADIUS + 2 ? rail : null;
+}
+
+function isOverBumper(point) {
+  return bumper && !bumperSpent &&
+    distance(point, nearestOnBumper(point, bumper)) <= Math.max(BUMPER_RADIUS, 18 / view.scale);
+}
+
+function placeBumper(rail) {
+  bumper = rail;
+  placementArmed = false;
+  resetAim();
+  notice = bankPoint(rail) ? "Aim at the marked spot for the bank shot" : "Bumper placed. Drag it to adjust";
+  announce(notice);
+  draw();
+}
+
+function togglePlacement() {
+  if (bumper) {
+    bumper = null;
+    placementArmed = false;
+    notice = "Bumper removed. You can place it again";
+  } else {
+    placementArmed = !placementArmed;
+    notice = placementArmed ? "Tap inside the highlighted zone" : "Drag the bumper into the highlighted zone";
+  }
+  resetAim();
+  announce(notice);
+  draw();
+}
+
 function dragShot(event) {
   const point = worldPoint(canvasPoint(event));
   const dx = aiming.origin.x - point.x;
   const dy = aiming.origin.y - point.y;
   aiming.shot = { angle: Math.atan2(dy, dx), power: Math.min(1, Math.hypot(dx, dy) / MAX_PULL) };
+  preview = guideFor(aiming.shot);
+}
+
+function movePickup(event) {
+  const point = canvasPoint(event);
+  pickup.moved ||= distance(point, pickup.origin) > 5;
+  const world = worldPoint(point);
+  pickup.ghost = { x: world.x + pickup.offset.x, y: world.y + pickup.offset.y, angle: hole.bumperZone.angle };
+  pickup.candidate = bumperAt(pickup.ghost);
 }
 
 canvas.addEventListener("pointerdown", event => {
-  if (event.button !== 0 || aiming || pressedControl) return;
+  if (event.button !== 0 || aiming || pressedControl || pickup) return;
   const point = canvasPoint(event);
+  const world = worldPoint(point);
   const button = controlAt(point);
-  if (button) {
+  const overRail = phase === "ready" && !button && isOverBumper(world);
+  const overZone = phase === "ready" && placementArmed && !button && bumperAt(world);
+  if (button?.id === "bumper" || overRail || overZone) {
+    resetAim();
+    pickup = {
+      id: event.pointerId,
+      origin: point,
+      offset: overRail ? { x: bumper.x - world.x, y: bumper.y - world.y } : { x: 0, y: 0 },
+      fromTool: !!button,
+      moved: false,
+      candidate: overZone || null
+    };
+  } else if (button) {
     pressedControl = { id: button.id, pointerId: event.pointerId };
   } else {
     if (phase !== "ready" || distance(point, screenPoint(ball)) > Math.max(22, BALL_RADIUS * view.scale)) return;
-    keyboardAim = null;
-    aiming = { id: event.pointerId, origin: worldPoint(point), shot: { angle: 0, power: 0 } };
+    resetAim();
+    placementArmed = false;
+    aiming = { id: event.pointerId, origin: world, shot: { angle: 0, power: 0 } };
   }
   event.preventDefault();
   canvas.focus({ preventScroll: true });
@@ -618,12 +894,28 @@ canvas.addEventListener("pointermove", event => {
     draw();
     return;
   }
+  if (event.pointerId === pickup?.id) {
+    movePickup(event);
+    canvas.style.cursor = "grabbing";
+    draw();
+    return;
+  }
   const point = canvasPoint(event);
   const overBall = phase === "ready" && distance(point, screenPoint(ball)) <= Math.max(22, BALL_RADIUS * view.scale);
-  canvas.style.cursor = controlAt(point) ? "pointer" : overBall ? "grab" : "";
+  canvas.style.cursor = controlAt(point) ? "pointer" : overBall || isOverBumper(worldPoint(point)) ? "grab" : "";
 });
 
 canvas.addEventListener("pointerup", event => {
+  if (pickup?.id === event.pointerId) {
+    movePickup(event);
+    const { candidate, fromTool, moved } = pickup;
+    pickup = null;
+    canvas.style.cursor = "";
+    if (candidate) placeBumper(candidate);
+    else if (fromTool && !moved) togglePlacement();
+    else draw();
+    return;
+  }
   if (pressedControl?.pointerId === event.pointerId) {
     const button = controlAt(canvasPoint(event));
     const previous = pressedControl;
@@ -635,12 +927,16 @@ canvas.addEventListener("pointerup", event => {
   dragShot(event);
   const shot = aiming.shot;
   resetAim();
-  shoot(shot);
-  draw();
+  if (shot.power >= MIN_POWER) shoot(shot);
+  else draw();
 });
 
 function cancelPointer(event) {
   if (event.pointerId === pressedControl?.pointerId) pressedControl = null;
+  if (event.pointerId === pickup?.id) {
+    pickup = null;
+    draw();
+  }
   if (event.pointerId !== aiming?.id) return;
   resetAim();
   draw();
@@ -651,7 +947,7 @@ canvas.addEventListener("lostpointercapture", cancelPointer);
 
 canvas.addEventListener("keydown", event => {
   const key = event.key.toLowerCase();
-  if (!["arrowleft", "arrowright", "arrowup", "arrowdown", " ", "escape", "1", "2", "3", "r", "enter"].includes(key)) return;
+  if (!["arrowleft", "arrowright", "arrowup", "arrowdown", " ", "escape", "1", "2", "3", "r", "b", "enter"].includes(key)) return;
   event.preventDefault();
   if (key === "r") {
     loadHole(holeIndex);
@@ -668,19 +964,33 @@ canvas.addEventListener("keydown", event => {
   if (phase !== "ready") return;
   if (key === "escape") {
     resetAim();
+    pickup = null;
+    placementArmed = false;
     draw();
     return;
   }
-  if (key === "enter" || aiming) return;
+  if (key === "enter" || aiming || pickup) return;
+  if (key === "b") {
+    if (event.repeat || !hole.bumperZone || bumperSpent) return;
+    if (bumper) togglePlacement();
+    else {
+      const rail = bumperAt(hole.bumperZone);
+      if (rail) placeBumper(rail);
+    }
+    return;
+  }
 
-  keyboardAim ??= { angle: Math.atan2(hole.cup.y - ball.y, hole.cup.x - ball.x), power: .4 };
+  const bank = bankPoint(bumper);
+  const target = bank ?? hole.cup;
+  keyboardAim ??= { angle: Math.atan2(target.y - ball.y, target.x - ball.x), power: bank ? .9 : .4 };
   switch (key) {
-    case "arrowleft": keyboardAim.angle -= Math.PI / 60; break;
-    case "arrowright": keyboardAim.angle += Math.PI / 60; break;
-    case "arrowup": keyboardAim.power = Math.min(1, keyboardAim.power + .05); break;
-    case "arrowdown": keyboardAim.power = Math.max(.05, keyboardAim.power - .05); break;
+    case "arrowleft": keyboardAim.angle -= Math.PI / 90; break;
+    case "arrowright": keyboardAim.angle += Math.PI / 90; break;
+    case "arrowup": keyboardAim.power = Math.min(1, keyboardAim.power + .025); break;
+    case "arrowdown": keyboardAim.power = Math.max(.05, keyboardAim.power - .025); break;
     case " ": shoot(keyboardAim); return;
   }
+  preview = guideFor(keyboardAim);
   announce("Power " + Math.round(keyboardAim.power * 100) + " percent.");
   draw();
 });
@@ -688,16 +998,19 @@ canvas.addEventListener("keydown", event => {
 let lastTime;
 let accumulator = 0;
 function frame(time) {
-  if (phase === "rolling" && lastTime !== undefined) {
-    accumulator += Math.min(.05, (time - lastTime) / 1000);
+  const elapsed = lastTime === undefined ? 0 : Math.min(.05, (time - lastTime) / 1000);
+  const redraw = phase === "rolling" || effect;
+  tickEffect(elapsed);
+  if (phase === "rolling") {
+    accumulator += elapsed;
     while (accumulator >= STEP && phase === "rolling") {
       stepBall();
       accumulator -= STEP;
     }
-    draw();
   } else {
     accumulator = 0;
   }
+  if (redraw) draw();
   lastTime = time;
   requestAnimationFrame(frame);
 }
