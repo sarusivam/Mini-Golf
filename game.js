@@ -3,7 +3,6 @@
 const holes = [
   {
     name: "First Light",
-    description: "Find your swing on an open green.",
     par: 2,
     tee: { x: 231, y: 384 },
     cup: { x: 681, y: 219 },
@@ -15,7 +14,6 @@ const holes = [
   },
   {
     name: "Willow Bend",
-    description: "Bank around the bend and mind the bunker.",
     par: 3,
     tee: { x: 183, y: 437 },
     cup: { x: 712, y: 159 },
@@ -28,7 +26,6 @@ const holes = [
   },
   {
     name: "Kingfisher Run",
-    description: "Pick a line around the pond to reach the final flag.",
     par: 4,
     tee: { x: 166, y: 408 },
     cup: { x: 730, y: 188 },
@@ -42,15 +39,20 @@ const holes = [
 
 const canvas = document.querySelector("#green");
 const ctx = canvas.getContext("2d");
+const WORLD_WIDTH = 900;
+const WORLD_HEIGHT = 600;
+const LANDSCAPE_MARGIN = 400;
 const landscape = document.createElement("canvas");
-landscape.width = canvas.width;
-landscape.height = canvas.height;
+landscape.width = WORLD_WIDTH + 2 * LANDSCAPE_MARGIN;
+landscape.height = WORLD_HEIGHT + 2 * LANDSCAPE_MARGIN;
 const scenery = landscape.getContext("2d");
 
-const ui = Object.fromEntries([
-  "hole-number", "hole-name", "hole-description", "hole-picker", "strokes", "par", "status",
-  "power-value", "power-meter", "reset", "result", "result-title", "result-summary", "advance"
-].map(id => [id, document.getElementById(id)]));
+const liveStatus = document.querySelector("#status");
+const view = { width: 0, height: 0, scale: 1, density: 1, portrait: false };
+let controls = [];
+let pressedControl;
+let result;
+let notice;
 
 const BALL_RADIUS = 9;
 const MAX_PULL = 152;
@@ -65,7 +67,6 @@ let phase;
 let aiming;
 let keyboardAim;
 let shotStart;
-let notice = "";
 
 function polygonPath(points) {
   const path = new Path2D();
@@ -125,16 +126,18 @@ function drawLandscape() {
 
   const w = landscape.width;
   const h = landscape.height;
+  scenery.setTransform(1, 0, 0, 1, 0, 0);
   const ground = scenery.createLinearGradient(0, 0, w, h);
   ground.addColorStop(0, "#365a43");
   ground.addColorStop(1, "#274532");
   scenery.fillStyle = ground;
   scenery.fillRect(0, 0, w, h);
+  scenery.translate(LANDSCAPE_MARGIN, LANDSCAPE_MARGIN);
   const path = polygonPath(hole.edge);
 
   // Tree clusters sit well clear of the playable surface.
-  for (let i = 0; i < 125; i++) {
-    const tree = { x: random() * w, y: random() * h };
+  for (let i = 0; i < 520; i++) {
+    const tree = { x: random() * w - LANDSCAPE_MARGIN, y: random() * h - LANDSCAPE_MARGIN };
     const edge = nearestEdge(tree);
     if (edge.inside || edge.distance < 47) continue;
     const radius = 12 + 26 * random();
@@ -174,15 +177,15 @@ function drawLandscape() {
 
   scenery.save();
   scenery.clip(path);
-  scenery.translate(w / 2, h / 2);
+  scenery.translate(WORLD_WIDTH / 2, WORLD_HEIGHT / 2);
   scenery.rotate(-.43);
   scenery.fillStyle = "#d7eaa429";
   for (let x = -650; x < 650; x += 72) scenery.fillRect(x, -570, 35, 1140);
   scenery.restore();
 
-  for (let i = 0; i < 18000; i++) {
+  for (let i = 0; i < 48000; i++) {
     scenery.fillStyle = i % 2 === 0 ? "#f5f2c60c" : "#0d27150d";
-    scenery.fillRect(random() * w, random() * h, 1 + random() * 2, 1 + random());
+    scenery.fillRect(random() * w - LANDSCAPE_MARGIN, random() * h - LANDSCAPE_MARGIN, 1 + random() * 2, 1 + random());
   }
 
   for (const sand of hole.sand) {
@@ -258,8 +261,51 @@ function drawLandscape() {
   scenery.stroke();
 }
 
+function fitViewport() {
+  const { width, height } = canvas.getBoundingClientRect();
+  view.width = width;
+  view.height = height;
+  view.density = Math.min(window.devicePixelRatio || 1, 2);
+  view.portrait = height > width;
+  view.scale = view.portrait
+    ? Math.min(width / 550, height / WORLD_WIDTH)
+    : Math.min(width / WORLD_WIDTH, height / WORLD_HEIGHT);
+  canvas.width = Math.round(width * view.density);
+  canvas.height = Math.round(height * view.density);
+  if (aiming) resetAim();
+  pressedControl = null;
+  draw();
+}
+
+function screenPoint(point) {
+  const x = (point.x - WORLD_WIDTH / 2) * view.scale;
+  const y = (point.y - WORLD_HEIGHT / 2) * view.scale;
+  return {
+    x: view.width / 2 + (view.portrait ? -y : x),
+    y: view.height / 2 + (view.portrait ? x : y)
+  };
+}
+
+function worldPoint(point) {
+  const x = (point.x - view.width / 2) / view.scale;
+  const y = (point.y - view.height / 2) / view.scale;
+  return {
+    x: WORLD_WIDTH / 2 + (view.portrait ? y : x),
+    y: WORLD_HEIGHT / 2 + (view.portrait ? -x : y)
+  };
+}
+
 function draw() {
-  ctx.drawImage(landscape, 0, 0);
+  if (!view.width || !view.height) return;
+  ctx.setTransform(view.density, 0, 0, view.density, 0, 0);
+  ctx.fillStyle = "#274532";
+  ctx.fillRect(0, 0, view.width, view.height);
+  ctx.save();
+  ctx.translate(view.width / 2, view.height / 2);
+  if (view.portrait) ctx.rotate(Math.PI / 2);
+  ctx.scale(view.scale, view.scale);
+  ctx.translate(-WORLD_WIDTH / 2, -WORLD_HEIGHT / 2);
+  ctx.drawImage(landscape, -LANDSCAPE_MARGIN, -LANDSCAPE_MARGIN);
   const aim = aiming?.shot ?? keyboardAim;
   if (phase === "ready" && aim?.power > 0) {
     const length = 28 + 182 * aim.power;
@@ -293,42 +339,124 @@ function draw() {
     ctx.fill();
   }
 
-  const { x, y } = hole.cup;
+  ctx.restore();
+  const { x, y } = screenPoint(hole.cup);
+  const scale = view.scale;
   ctx.beginPath();
   ctx.moveTo(x, y);
-  ctx.lineTo(x, y - 53);
-  ctx.lineWidth = 3;
+  ctx.lineTo(x, y - 53 * scale);
+  ctx.lineWidth = Math.max(1.5, 3 * scale);
   ctx.strokeStyle = "#fff1ce";
   ctx.stroke();
   ctx.beginPath();
-  ctx.moveTo(x + 1, y - 53);
-  ctx.lineTo(x + 31, y - 44);
-  ctx.lineTo(x + 1, y - 34);
+  ctx.moveTo(x + scale, y - 53 * scale);
+  ctx.lineTo(x + 31 * scale, y - 44 * scale);
+  ctx.lineTo(x + scale, y - 34 * scale);
   ctx.closePath();
   ctx.fillStyle = "#ed8859";
   ctx.fill();
+
+  drawHud(phase === "ready" ? aim?.power ?? 0 : 0);
 }
 
-function setPower(value) {
-  const percent = Math.round(value * 100);
-  ui["power-meter"].value = percent;
-  ui["power-value"].textContent = percent + "%";
+function text(label, x, y, font, color = "#fff8e4", align = "left", maxWidth) {
+  ctx.fillStyle = color;
+  ctx.font = font;
+  ctx.textAlign = align;
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x, y, maxWidth);
+}
+
+function panel(x, y, width, height, fill, border, radius = 10) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, height, radius);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (border) {
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = border;
+    ctx.stroke();
+  }
+}
+
+function control(id, label, x, y, width, action, selected = false, light = false) {
+  const height = 44;
+  controls.push({ id, x, y, width, height, action });
+  const fill = selected ? "#f5e7b6" : light ? "#234735" : "#182f24e6";
+  panel(x, y, width, height, fill, light ? null : "#e5e8cf66");
+  text(label, x + width / 2, y + height / 2, "600 13px system-ui", selected ? "#243c2f" : "#fff8e4", "center");
+}
+
+function drawHud(power) {
+  const { width, height } = view;
+  const compact = width < 550;
+  const inset = compact ? 14 : 26;
+  const footerY = height - inset - 44;
+  controls = [];
+
+  const shade = ctx.createLinearGradient(0, 0, 0, height);
+  shade.addColorStop(0, "#142b21d9");
+  shade.addColorStop(Math.min(100 / height, .34), "#142b2100");
+  shade.addColorStop(Math.max(1 - 115 / height, .66), "#142b2100");
+  shade.addColorStop(1, "#142b21ef");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, width, height);
+
+  text("HOLE " + String(holeIndex + 1).padStart(2, "0") + " / " + String(holes.length).padStart(2, "0"),
+    inset, inset + 8, "700 12px system-ui", "#f5e7b6");
+  text(hole.name, inset, inset + 33, (compact ? 25 : 34) + "px Georgia", "#fff8e4", "left", width - 2 * inset - 118);
+
+  const scoreWidth = compact ? 100 : 130;
+  const scoreX = width - inset - scoreWidth;
+  panel(scoreX, inset, scoreWidth, 49, "#182f24e6", "#e5e8cf66");
+  text("STROKES", scoreX + scoreWidth * .29, inset + 13, "700 9px system-ui", "#e2e8d0", "center");
+  text("PAR", scoreX + scoreWidth * .77, inset + 13, "700 9px system-ui", "#e2e8d0", "center");
+  text(strokes, scoreX + scoreWidth * .29, inset + 34, "21px Georgia", "#fff8e4", "center");
+  text(hole.par, scoreX + scoreWidth * .77, inset + 34, "21px Georgia", "#fff8e4", "center");
+
+  if (result) {
+    drawResult();
+    return;
+  }
+
+  holes.forEach((_, index) => {
+    const label = String(index + 1) + (scores[index] === null ? "" : " ✓");
+    control("hole-" + index, label, inset + index * 50, footerY, 44, () => loadHole(index), index === holeIndex);
+  });
+  control("restart", "↻  Restart", width - inset - 98, footerY, 98, () => loadHole(holeIndex));
+
+  const messageY = compact ? footerY - 18 : footerY + 22;
+  if (power > 0) {
+    const meterWidth = 118;
+    const percent = Math.round(power * 100);
+    text("POWER " + percent + "%", width / 2, messageY - 8, "700 11px system-ui", "#fff8e4", "center");
+    panel((width - meterWidth) / 2, messageY + 2, meterWidth, 5, "#ffffff50");
+    panel((width - meterWidth) / 2, messageY + 2, Math.max(1, meterWidth * power), 5, "#f5e7b6");
+  } else if (notice) {
+    text(notice, width / 2, messageY, "500 13px system-ui", "#fff8e4", "center", compact ? width - 28 : width - 360);
+  }
+}
+
+function drawResult() {
+  const { width, height } = view;
+  const cardWidth = Math.min(350, width - 28);
+  const cardY = (height - 170) / 2;
+  ctx.fillStyle = "#142b21a8";
+  ctx.fillRect(0, 0, width, height);
+  panel((width - cardWidth) / 2, cardY, cardWidth, 170, "#fbf9f0", null, 16);
+  text(result.title, width / 2, cardY + 37, "31px Georgia", "#243c2f", "center", cardWidth - 22);
+  text(result.summary, width / 2, cardY + 75, "14px system-ui", "#506356", "center", cardWidth - 22);
+  control("advance", result.action, width / 2 - 87, cardY + 105, 174, advance, false, true);
+}
+
+function announce(message) {
+  liveStatus.textContent = message;
 }
 
 function resetAim() {
   if (aiming && canvas.hasPointerCapture(aiming.id)) canvas.releasePointerCapture(aiming.id);
   aiming = null;
   keyboardAim = null;
-  setPower(0);
-}
-
-function updatePicker() {
-  Array.from(ui["hole-picker"].children).forEach((button, index) => {
-    const score = scores[index];
-    button.setAttribute("aria-current", String(index === holeIndex));
-    button.setAttribute("aria-label", "Hole " + (index + 1) + ", " + holes[index].name + (score === null ? "" : ", best " + score));
-    button.textContent = String(index + 1).padStart(2, "0") + (score === null ? "" : " ✓");
-  });
 }
 
 function loadHole(index) {
@@ -336,17 +464,11 @@ function loadHole(index) {
   hole = holes[index];
   strokes = 0;
   phase = "ready";
-  notice = "";
+  result = null;
+  notice = "Drag back from the ball and release";
   Object.assign(ball, hole.tee, { vx: 0, vy: 0 });
   resetAim();
-  ui["hole-number"].textContent = "HOLE " + String(index + 1).padStart(2, "0") + " / 03";
-  ui["hole-name"].textContent = hole.name;
-  ui["hole-description"].textContent = hole.description;
-  ui.par.textContent = hole.par;
-  ui.strokes.textContent = strokes;
-  ui.status.textContent = "Ready to putt";
-  ui.result.hidden = true;
-  updatePicker();
+  announce("Hole " + (index + 1) + ", " + hole.name + ", par " + hole.par + ". Ready to putt.");
   drawLandscape();
   draw();
 }
@@ -354,26 +476,28 @@ function loadHole(index) {
 function sinkBall() {
   phase = "sunk";
   if (scores[holeIndex] === null || strokes < scores[holeIndex]) scores[holeIndex] = strokes;
-  updatePicker();
-  const nextHole = holes.findIndex((_, offset) => scores[(holeIndex + 1 + offset) % holes.length] === null);
-  const finished = nextHole === -1;
+  const order = holes.map((_, offset) => (holeIndex + 1 + offset) % holes.length);
+  const next = order.find(index => scores[index] === null);
+  const finished = next === undefined;
   const total = scores.reduce((sum, score) => sum + score, 0);
   const par = holes.reduce((sum, level) => sum + level.par, 0);
   const relative = strokes - hole.par;
   const labels = { "-2": "Eagle!", "-1": "Birdie!", 0: "Par!", 1: "Bogey!" };
-  ui["result-title"].textContent = finished ? "Course complete" : strokes === 1 ? "Hole in one!" : labels[relative] ?? "Holed out!";
-  ui["result-summary"].textContent = finished
-    ? total + " total strokes · Course par " + par
-    : strokes + (strokes === 1 ? " stroke" : " strokes") + " · Par " + hole.par;
-  ui.advance.textContent = finished ? "Play another round" : "Next hole";
-  ui.advance.onclick = () => {
-    if (finished) scores.fill(null);
-    loadHole(finished ? 0 : (holeIndex + 1 + nextHole) % holes.length);
-    canvas.focus({ preventScroll: true });
+
+  result = {
+    next,
+    title: finished ? "Course complete" : strokes === 1 ? "Hole in one!" : labels[relative] ?? "Holed out!",
+    summary: finished
+      ? total + " total strokes · Course par " + par
+      : strokes + (strokes === 1 ? " stroke" : " strokes") + " · Par " + hole.par,
+    action: finished ? "Play another round" : "Next hole"
   };
-  ui.status.textContent = finished ? "Course complete" : "Ball holed";
-  ui.result.hidden = false;
-  ui.advance.focus({ preventScroll: true });
+  announce(result.title + " " + result.summary + ". Press Enter to " + result.action.toLowerCase() + ".");
+}
+
+function advance() {
+  if (result.next === undefined) scores.fill(null);
+  loadHole(result.next ?? 0);
 }
 
 function shoot(aim) {
@@ -383,8 +507,9 @@ function shoot(aim) {
   ball.vy = Math.sin(aim.angle) * aim.power * MAX_SPEED;
   phase = "rolling";
   resetAim();
-  ui.strokes.textContent = ++strokes;
-  ui.status.textContent = "Ball rolling";
+  strokes++;
+  notice = "";
+  announce("Stroke " + strokes + ". Ball rolling.");
   draw();
 }
 
@@ -429,7 +554,7 @@ function stepBall() {
     Object.assign(ball, shotStart, { vx: 0, vy: 0 });
     phase = "ready";
     notice = "Splash! Back to your last lie.";
-    ui.status.textContent = notice;
+    announce(notice);
     return;
   }
 
@@ -446,7 +571,7 @@ function stepBall() {
     ball.vy = 0;
     phase = "ready";
     notice = "Ready to putt";
-    ui.status.textContent = notice;
+    announce(notice);
     return;
   }
   ball.vx *= remaining / speed;
@@ -455,54 +580,69 @@ function stepBall() {
 
 function canvasPoint(event) {
   const bounds = canvas.getBoundingClientRect();
-  return {
-    x: (event.clientX - bounds.left) * canvas.width / bounds.width,
-    y: (event.clientY - bounds.top) * canvas.height / bounds.height
-  };
+  return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+}
+
+function controlAt(point) {
+  return controls.find(({ x, y, width, height }) =>
+    point.x >= x && point.x < x + width && point.y >= y && point.y < y + height);
 }
 
 function dragShot(event) {
-  const point = canvasPoint(event);
+  const point = worldPoint(canvasPoint(event));
   const dx = aiming.origin.x - point.x;
   const dy = aiming.origin.y - point.y;
   aiming.shot = { angle: Math.atan2(dy, dx), power: Math.min(1, Math.hypot(dx, dy) / MAX_PULL) };
-  setPower(aiming.shot.power);
-  draw();
 }
 
 canvas.addEventListener("pointerdown", event => {
-  if (phase !== "ready" || aiming || event.button !== 0) return;
+  if (event.button !== 0 || aiming || pressedControl) return;
   const point = canvasPoint(event);
-  const hitRadius = 20 * canvas.width / canvas.clientWidth;
-  if (distance(point, ball) > hitRadius) return;
+  const button = controlAt(point);
+  if (button) {
+    pressedControl = { id: button.id, pointerId: event.pointerId };
+  } else {
+    if (phase !== "ready" || distance(point, screenPoint(ball)) > Math.max(22, BALL_RADIUS * view.scale)) return;
+    keyboardAim = null;
+    aiming = { id: event.pointerId, origin: worldPoint(point), shot: { angle: 0, power: 0 } };
+  }
   event.preventDefault();
   canvas.focus({ preventScroll: true });
-  keyboardAim = null;
-  aiming = { id: event.pointerId, origin: point, shot: { angle: 0, power: 0 } };
   canvas.setPointerCapture(event.pointerId);
-  setPower(0);
-  ui.status.textContent = "Aiming";
   draw();
 });
 
 canvas.addEventListener("pointermove", event => {
-  if (event.pointerId === aiming?.id) dragShot(event);
+  if (event.pointerId === aiming?.id) {
+    dragShot(event);
+    draw();
+    return;
+  }
+  const point = canvasPoint(event);
+  const overBall = phase === "ready" && distance(point, screenPoint(ball)) <= Math.max(22, BALL_RADIUS * view.scale);
+  canvas.style.cursor = controlAt(point) ? "pointer" : overBall ? "grab" : "";
 });
 
 canvas.addEventListener("pointerup", event => {
+  if (pressedControl?.pointerId === event.pointerId) {
+    const button = controlAt(canvasPoint(event));
+    const previous = pressedControl;
+    pressedControl = null;
+    if (button?.id === previous.id) button.action();
+    return;
+  }
   if (event.pointerId !== aiming?.id) return;
   dragShot(event);
   const shot = aiming.shot;
   resetAim();
   shoot(shot);
-  if (phase === "ready") ui.status.textContent = notice || "Ready to putt";
   draw();
 });
 
 function cancelPointer(event) {
+  if (event.pointerId === pressedControl?.pointerId) pressedControl = null;
   if (event.pointerId !== aiming?.id) return;
   resetAim();
-  ui.status.textContent = notice || "Ready to putt";
   draw();
 }
 
@@ -510,37 +650,39 @@ canvas.addEventListener("pointercancel", cancelPointer);
 canvas.addEventListener("lostpointercapture", cancelPointer);
 
 canvas.addEventListener("keydown", event => {
-  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Escape"].includes(event.key)) return;
+  const key = event.key.toLowerCase();
+  if (!["arrowleft", "arrowright", "arrowup", "arrowdown", " ", "escape", "1", "2", "3", "r", "enter"].includes(key)) return;
   event.preventDefault();
-  if (phase !== "ready" || aiming) return;
-  if (event.key === "Escape") {
+  if (key === "r") {
+    loadHole(holeIndex);
+    return;
+  }
+  if (["1", "2", "3"].includes(key)) {
+    loadHole(Number(key) - 1);
+    return;
+  }
+  if (key === "enter" && result) {
+    advance();
+    return;
+  }
+  if (phase !== "ready") return;
+  if (key === "escape") {
     resetAim();
-    ui.status.textContent = notice || "Ready to putt";
     draw();
     return;
   }
+  if (key === "enter" || aiming) return;
+
   keyboardAim ??= { angle: Math.atan2(hole.cup.y - ball.y, hole.cup.x - ball.x), power: .4 };
-  switch (event.key) {
-    case "ArrowLeft": keyboardAim.angle -= Math.PI / 60; break;
-    case "ArrowRight": keyboardAim.angle += Math.PI / 60; break;
-    case "ArrowUp": keyboardAim.power = Math.min(1, keyboardAim.power + .05); break;
-    case "ArrowDown": keyboardAim.power = Math.max(.05, keyboardAim.power - .05); break;
+  switch (key) {
+    case "arrowleft": keyboardAim.angle -= Math.PI / 60; break;
+    case "arrowright": keyboardAim.angle += Math.PI / 60; break;
+    case "arrowup": keyboardAim.power = Math.min(1, keyboardAim.power + .05); break;
+    case "arrowdown": keyboardAim.power = Math.max(.05, keyboardAim.power - .05); break;
     case " ": shoot(keyboardAim); return;
   }
-  ui.status.textContent = "Aiming";
-  setPower(keyboardAim.power);
+  announce("Power " + Math.round(keyboardAim.power * 100) + " percent.");
   draw();
-});
-
-for (let index = 0; index < holes.length; index++) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.addEventListener("click", () => loadHole(index));
-  ui["hole-picker"].append(button);
-}
-ui.reset.addEventListener("click", () => {
-  loadHole(holeIndex);
-  canvas.focus({ preventScroll: true });
 });
 
 let lastTime;
@@ -561,4 +703,6 @@ function frame(time) {
 }
 
 loadHole(0);
+fitViewport();
+new ResizeObserver(fitViewport).observe(canvas);
 requestAnimationFrame(frame);
