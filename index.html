@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f2e8">
+  <title>Meadow Putt — Mini Golf</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <div class="clubhouse">
+    <header class="masthead">
+      <a class="brand" href="./" aria-label="Meadow Putt home">
+        <span class="brand-mark" aria-hidden="true">⚑</span>
+        <span>Meadow Putt</span>
+      </a>
+      <span class="masthead-note">THE THREE-HOLE COURSE</span>
+    </header>
+
+    <main>
+      <div class="intro">
+        <div>
+          <p class="eyebrow" id="hole-number">HOLE 01 / 03</p>
+          <h1 id="hole-name">First Light</h1>
+        </div>
+        <p id="hole-description">Find your swing on an open green.</p>
+      </div>
+
+      <div class="game-layout">
+        <section class="course" aria-label="Mini golf course">
+          <canvas id="green" width="900" height="600" tabindex="0" aria-label="Golf green" aria-describedby="instructions keyboard-instructions"></canvas>
+          <div class="course-caption">
+            <span id="status" role="status">Ready to putt</span>
+            <span class="course-key" aria-hidden="true"><i></i> THE GREEN</span>
+          </div>
+          <div class="result" id="result" hidden>
+            <div class="result-card">
+              <span class="brand-mark" aria-hidden="true">⚑</span>
+              <h2 id="result-title"></h2>
+              <p id="result-summary"></p>
+              <button class="primary" id="advance" type="button"></button>
+            </div>
+          </div>
+        </section>
+
+        <aside class="scorecard" aria-label="Scorecard and controls">
+          <h2>Scorecard</h2>
+          <div class="score">
+            <div><span>STROKES</span><strong id="strokes">0</strong></div>
+            <div><span>PAR</span><strong id="par">2</strong></div>
+          </div>
+          <div class="power">
+            <div><span>SHOT POWER</span><output id="power-value">0%</output></div>
+            <meter min="0" max="100" value="0" id="power-meter" aria-label="Shot power"></meter>
+          </div>
+          <div class="hole-block">
+            <h3>SELECT HOLE</h3>
+            <div class="hole-picker" id="hole-picker" aria-label="Select hole"></div>
+          </div>
+          <button class="reset" id="reset" type="button"><span aria-hidden="true">↻</span> Restart hole</button>
+          <div class="instructions">
+            <h3>HOW TO PLAY</h3>
+            <p id="instructions">Drag back from the ball to aim and set your power. Release to putt.</p>
+            <details>
+              <summary>Keyboard controls</summary>
+              <p id="keyboard-instructions">Focus the green. Use ← and → to aim, ↑ and ↓ to set power, and Space to putt.</p>
+            </details>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
