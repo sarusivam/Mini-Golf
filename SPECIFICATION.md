@@ -2,17 +2,17 @@
 
 ## 1. Gameplay and the signature shot
 
-**Design goal.** Make a top-down trick-shot mini golf game where a new player can putt immediately and an experienced player can turn a safe par into a hole-in-one. The current prototype supplies the pull-and-release shot, three holes, walls, sand, water, and a viewport-filling canvas.
+**Design goal.** Make a top-down trick-shot mini golf game where a new player can putt immediately and an experienced player can turn a safe par into a hole-in-one. The current prototype supplies the pull-and-release shot, ten holes, shot limits, fixed course devices, and a viewport-filling canvas.
 
 1. **Polish the putt.** Begin on the first tee with a one-line drag hint. Show the launch direction and power during the pull. Tune slow putts, bank angles, sand braking, and cup capture together. Give walls, sand, water, and the cup distinct feedback. Make restarting immediate.
-2. **Prototype a placeable bumper.** Give players one bumper on designated holes. Let them drag it onto a highlighted area before a shot and show its bounce direction. Placement is reversible until release. A valid launch spends the bumper for that hole, and the bumper leaves the green when the ball stops. Use the same rules in solo and party play.
-3. **Design three holes around one mechanic.** Start with an open green that teaches speed. Follow with a bank around a bend. Use a pond on the third to create a safe route around water and a bumper-assisted shortcut across playable ground. Each hole should have a line a first-time player can read from the tee.
+2. **Build devices into the course.** Place bumpers, boost pads, bridge tiles, and fans as part of the authored layout. Keep their positions fixed through an attempt so the player can aim immediately. Reset per-shot effects when a new stroke starts.
+3. **Increase the challenge across ten holes.** Start with an open green that teaches speed. Follow with a bank and a fixed-bumper shortcut. Introduce the boost pad, bridge, and fan before combining them with tighter lanes, narrow crossings, and multi-stage routes.
 4. **Watch new players use it.** Give the same build to eight people without explaining the controls. Record who putts within ten seconds, who finishes three holes, whether players can predict their bank shots, and who chooses to retry. As an internal target, aim for six to putt unaided and at least four to retry a hole voluntarily. Redesign the mechanic or the opening holes if players consistently miss those targets.
 
 ## 2. Build the solo campaign
 
-- Turn the current hole definitions into reusable level data with a stable ID, par, tee and cup locations, boundaries, hazards, and optional item placement zones. Keep ball physics independent of the camera and frame rate so a hole plays the same on desktop and mobile.
-- Build a six-hole vertical slice before expanding to a proposed launch scope of 18 holes across three courses. Introduce bank shots, sand, water, and bumper placement in that order. Give each new hole a distinct shot decision and combine mechanics only after teaching them.
+- Turn the current hole definitions into reusable level data with a stable ID, par, tee and cup locations, boundaries, hazards, and fixed device locations and a shot limit. Keep ball physics independent of the camera and frame rate so a hole plays the same on desktop and mobile.
+- Playtest the ten-hole course before expanding to a proposed launch scope of 18 holes across three courses. Teach one new obstacle or device at a time. Give each new hole a distinct shot decision and combine mechanics only after teaching them.
 - Save unlocked holes and personal bests locally. Support a clean first visit, refreshing mid-round, and resuming on the last unlocked hole. Add end-of-hole feedback for the score, a personal best, and immediate access to retry or advance.
 - Test every hole for a repeatable par route, a reachable cup after ordinary misses, and enough screen room to pull backward from every valid lie. Record the intended par and trick-shot route alongside the level data.
 

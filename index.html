@@ -3,16 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#274532">
+  <meta name="theme-color" content="#238fd6">
   <title>Meadow Putt — Mini Golf</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="course-art.js" defer></script>
+  <script src="sky-art.js" defer></script>
+  <script src="levels.js" defer></script>
+  <script src="course-items.js" defer></script>
+  <script src="sound.js" defer></script>
   <script src="game.js" defer></script>
 </head>
 <body>
   <canvas id="green" tabindex="0" aria-label="Meadow Putt golf course" aria-describedby="instructions">
     This game requires a browser with canvas support.
   </canvas>
-  <p class="visually-hidden" id="instructions">Drag back from the ball and release to putt. On the focused green, use the left and right arrows to aim, the up and down arrows to set power, and Space to putt. Escape clears your aim. Press 1, 2, or 3 to select a hole, R to restart, and Enter to advance after sinking the ball. On Kingfisher Run, drag the bumper into the highlighted zone or press B to place it in the center or remove it before shooting.</p>
+  <p class="visually-hidden" id="instructions">Drag back from the ball and release to putt. On the focused green, use the left and right arrows to aim, the up and down arrows to set power, and Space to putt. Escape clears your aim. Press 1 through 9 or 0 for hole 10, M for the hole picker, R to restart, S to toggle sound, and Enter to advance or retry. Bridges, boost pads, fans, and bumpers are installed where they are shown on the course.</p>
   <p class="visually-hidden" id="status" role="status"></p>
 </body>
 </html>

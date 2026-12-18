@@ -4,7 +4,7 @@ body {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: #274532;
+  background: #238fd6;
 }
 
 #green {
@@ -16,7 +16,7 @@ body {
 }
 
 #green:focus-visible {
-  outline: 2px solid #f7e6ad;
+  outline: 2px solid #e7dfcb;
   outline-offset: -3px;
 }
 
